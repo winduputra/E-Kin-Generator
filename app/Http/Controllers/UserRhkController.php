@@ -16,9 +16,7 @@ class UserRhkController extends Controller
      */
     public function index(): View
     {
-        $activeUser = active_user();
-
-        abort_unless($activeUser !== null, 403);
+        $activeUser = $this->workspaceUser();
 
         $rhks = $activeUser->userRhks()
             ->withCount('activityTemplates')
@@ -34,9 +32,7 @@ class UserRhkController extends Controller
      */
     public function create(): View
     {
-        $activeUser = active_user();
-
-        abort_unless($activeUser !== null, 403);
+        $activeUser = $this->workspaceUser();
 
         $rhk = new UserRhk([
             'tahun' => (int) now()->year,
@@ -51,9 +47,7 @@ class UserRhkController extends Controller
      */
     public function store(Request $request, OllamaService $ollama): RedirectResponse
     {
-        $activeUser = active_user();
-
-        abort_unless($activeUser !== null, 403);
+        $activeUser = $this->workspaceUser();
 
         $validated = $this->validatePayload($request);
 
@@ -148,6 +142,24 @@ class UserRhkController extends Controller
         $validated['is_active'] = $request->boolean('is_active');
 
         return $validated;
+    }
+
+    /**
+     * Resolve the active workspace user, blocking admins who are not assisting an ASN.
+     */
+    private function workspaceUser(): User
+    {
+        $activeUser = active_user();
+
+        abort_unless($activeUser !== null, 403);
+
+        abort_if(
+            $activeUser->isAdmin() && ! session()->has('impersonate_user_id'),
+            403,
+            'Pilih akun ASN melalui menu Bantu Input ASN untuk mengelola RHK.',
+        );
+
+        return $activeUser;
     }
 
     /**

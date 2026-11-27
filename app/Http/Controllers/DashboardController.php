@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\DailyLog;
+use App\Models\User;
 use App\Models\UserRhk;
 use App\Services\OllamaService;
 use Illuminate\Http\JsonResponse;
@@ -18,6 +19,21 @@ class DashboardController extends Controller
      */
     public function index(Request $request): View
     {
+        $authUser = $request->user();
+
+        if ($authUser?->isAdmin() && ! $request->session()->has('impersonate_user_id')) {
+            $asnUsers = User::query()
+                ->where('role', 'user')
+                ->withCount('userRhks')
+                ->orderBy('name')
+                ->get();
+
+            return view('dashboard-admin', [
+                'asnUsers' => $asnUsers,
+                'models' => config('services.ollama.models', []),
+            ]);
+        }
+
         $activeUser = active_user();
 
         abort_unless($activeUser !== null, 403);

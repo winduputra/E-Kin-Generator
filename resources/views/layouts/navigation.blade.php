@@ -23,7 +23,7 @@
                         <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3" />
                         </svg>
-                        Kembali ke Akun Admin
+                        Kembali ke Dashboard Admin
                     </button>
                 </form>
             </div>
@@ -49,9 +49,11 @@
                     <x-nav-link :href="route('dashboard')" :active="request()->routeIs('dashboard')">
                         Dashboard
                     </x-nav-link>
-                    <x-nav-link :href="route('user-rhks.index')" :active="request()->routeIs('user-rhks.*')">
-                        RHK Saya
-                    </x-nav-link>
+                    @if (! auth()->user()?->isAdmin() || $isImpersonating)
+                        <x-nav-link :href="route('user-rhks.index')" :active="request()->routeIs('user-rhks.*')">
+                            RHK Saya
+                        </x-nav-link>
+                    @endif
                     @if (auth()->user()?->isAdmin())
                         <x-nav-link :href="route('admin.users.index')" :active="request()->routeIs('admin.users.*')">
                             Kelola User ASN
@@ -139,7 +141,7 @@
                     <x-slot name="content">
                         <div class="px-4 py-2 border-b border-gray-100">
                             <div class="text-sm font-medium text-gray-800">{{ auth()->user()->name }}</div>
-                            <div class="text-xs text-gray-500">{{ auth()->user()->email }}</div>
+                            <div class="text-xs text-gray-500">{{ auth()->user()->email ?: 'NIP '.auth()->user()->nip }}</div>
                             <div class="mt-1 text-[11px] font-semibold uppercase tracking-wide text-indigo-600">
                                 {{ auth()->user()->isAdmin() ? 'Administrator' : 'ASN' }}
                             </div>
@@ -186,9 +188,11 @@
             <x-responsive-nav-link :href="route('dashboard')" :active="request()->routeIs('dashboard')">
                 Dashboard
             </x-responsive-nav-link>
-            <x-responsive-nav-link :href="route('user-rhks.index')" :active="request()->routeIs('user-rhks.*')">
-                RHK Saya
-            </x-responsive-nav-link>
+            @if (! auth()->user()?->isAdmin() || $isImpersonating)
+                <x-responsive-nav-link :href="route('user-rhks.index')" :active="request()->routeIs('user-rhks.*')">
+                    RHK Saya
+                </x-responsive-nav-link>
+            @endif
             @if (auth()->user()?->isAdmin())
                 <x-responsive-nav-link :href="route('admin.users.index')" :active="request()->routeIs('admin.users.*')">
                     Kelola User ASN
@@ -237,7 +241,7 @@
         <div class="pt-4 pb-1 border-t border-gray-200">
             <div class="px-4">
                 <div class="font-medium text-base text-gray-800">{{ auth()->user()->name }}</div>
-                <div class="font-medium text-sm text-gray-500">{{ auth()->user()->email }}</div>
+                <div class="font-medium text-sm text-gray-500">{{ auth()->user()->email ?: 'NIP '.auth()->user()->nip }}</div>
                 @if ($isImpersonating)
                     <div class="mt-1 text-xs font-medium text-amber-600">Membantu: {{ $currentUser->name }}</div>
                 @endif

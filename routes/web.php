@@ -8,8 +8,10 @@ use App\Http\Controllers\UserRhkController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
-    return view('welcome');
-});
+    return auth()->check()
+        ? redirect()->route('dashboard')
+        : redirect()->route('login');
+})->name('home');
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
@@ -26,12 +28,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware('admin')->group(function () {
         Route::post('/admin/impersonate/{user}', [ImpersonationController::class, 'start'])
             ->name('admin.impersonate');
+        Route::post('/admin/impersonate/{user}/rhks', [ImpersonationController::class, 'manageRhks'])
+            ->name('admin.impersonate.rhks');
         Route::post('/admin/impersonate-stop', [ImpersonationController::class, 'stop'])
             ->name('admin.impersonate.stop');
 
         Route::get('/admin/users', [UserManagementController::class, 'index'])->name('admin.users.index');
         Route::post('/admin/users', [UserManagementController::class, 'store'])->name('admin.users.store');
         Route::put('/admin/users/{user}', [UserManagementController::class, 'update'])->name('admin.users.update');
+        Route::put('/admin/users/{user}/profile', [UserManagementController::class, 'updateProfile'])
+            ->name('admin.users.profile.update');
         Route::put('/admin/users/{user}/password', [UserManagementController::class, 'updatePassword'])
             ->name('admin.users.password');
         Route::delete('/admin/users/{user}', [UserManagementController::class, 'destroy'])->name('admin.users.destroy');

@@ -48,7 +48,7 @@
                                 <tr class="align-top hover:bg-gray-50/60">
                                     <td class="px-4 py-3">
                                         <p class="font-medium text-gray-900">{{ $user->name }}</p>
-                                        <p class="text-xs text-gray-500">{{ $user->email }}</p>
+                                        <p class="text-xs text-gray-500">{{ $user->email ?: '—' }}</p>
                                     </td>
                                     <td class="px-4 py-3">
                                         <p class="text-xs text-gray-700">{{ $user->nip ?: '—' }}</p>
@@ -145,13 +145,13 @@
                     <x-input-error :messages="$errors->get('name')" class="mt-1" />
                 </div>
                 <div>
-                    <x-input-label for="create-email" value="Email" />
-                    <x-text-input id="create-email" name="email" type="email" class="mt-1 block w-full" :value="old('email')" required />
+                    <x-input-label for="create-email" value="Email (Opsional)" />
+                    <x-text-input id="create-email" name="email" type="email" class="mt-1 block w-full" :value="old('email')" />
                     <x-input-error :messages="$errors->get('email')" class="mt-1" />
                 </div>
                 <div>
                     <x-input-label for="create-nip" value="NIP" />
-                    <x-text-input id="create-nip" name="nip" type="text" class="mt-1 block w-full" :value="old('nip')" />
+                    <x-text-input id="create-nip" name="nip" type="text" inputmode="numeric" class="mt-1 block w-full" :value="old('nip')" required />
                     <x-input-error :messages="$errors->get('nip')" class="mt-1" />
                 </div>
                 <div class="sm:col-span-2">
@@ -201,7 +201,7 @@
                 @csrf
                 @method('PUT')
                 <h2 class="text-lg font-semibold text-gray-900">Edit Akun</h2>
-                <p class="mt-1 text-sm text-gray-500">{{ $user->email }}</p>
+                <p class="mt-1 text-sm text-gray-500">NIP {{ $user->nip }}</p>
 
                 <div class="mt-4 grid gap-4 sm:grid-cols-2">
                     <div class="sm:col-span-2">
@@ -209,12 +209,12 @@
                         <x-text-input :id="'edit-name-'.$user->id" name="name" type="text" class="mt-1 block w-full" :value="$user->name" required />
                     </div>
                     <div>
-                        <x-input-label :for="'edit-email-'.$user->id" value="Email" />
-                        <x-text-input :id="'edit-email-'.$user->id" name="email" type="email" class="mt-1 block w-full" :value="$user->email" required />
+                        <x-input-label :for="'edit-email-'.$user->id" value="Email (Opsional)" />
+                        <x-text-input :id="'edit-email-'.$user->id" name="email" type="email" class="mt-1 block w-full" :value="$user->email" />
                     </div>
                     <div>
                         <x-input-label :for="'edit-nip-'.$user->id" value="NIP" />
-                        <x-text-input :id="'edit-nip-'.$user->id" name="nip" type="text" class="mt-1 block w-full" :value="$user->nip" />
+                        <x-text-input :id="'edit-nip-'.$user->id" name="nip" type="text" inputmode="numeric" class="mt-1 block w-full" :value="$user->nip" required />
                     </div>
                     <div class="sm:col-span-2">
                         <x-input-label :for="'edit-jabatan-'.$user->id" value="Jabatan" />

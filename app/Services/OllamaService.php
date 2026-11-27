@@ -76,28 +76,40 @@ class OllamaService
      */
     public function generateContextualActivities(UserRhk $rhk, string $context, string $model): array
     {
-        $system = $this->systemPrompt($rhk->user?->jabatan);
+        $system = $this->systemPrompt($rhk->user?->jabatan)
+            .' Konteks kegiatan hari ini adalah sumber utama. Fokus hanya pada konteks tersebut '
+            .'dan jangan menambahkan kegiatan di luar konteks.';
+
+        // The RHK is intentionally not sent here: it anchors the model to procurement wording.
+        $pengadaanWarning = str_contains(mb_strtolower($context), 'pengadaan')
+            ? ''
+            : 'PENTING: Jangan sebut kata pengadaan sama sekali.';
 
         $prompt = <<<PROMPT
-        Buat tepat 3 variasi judul kegiatan harian yang spesifik berdasarkan konteks kegiatan hari ini
-        yang diinput oleh ASN, dan pastikan tetap selaras dengan RHK yang menjadi tanggung jawabnya.
+        {$pengadaanWarning}
 
-        RHK: {$rhk->rhk_text}
-        IKI: {$rhk->iki_text}
-        Rencana Aksi: {$rhk->rencana_aksi}
-        Konteks Kegiatan Hari Ini: {$context}
+        KONTEKS KEGIATAN HARI INI:
+        {$context}
 
-        Ketentuan:
-        - Gunakan kalimat singkat berbahasa Indonesia baku birokrasi.
-        - Setiap judul diawali kata kerja operasional dan spesifik terhadap konteks di atas.
-        - Satuan output hanya boleh salah satu dari: Dokumen, Laporan, Berita Acara, Kegiatan.
-        - Keluarkan HANYA JSON array dengan format:
-          [{"judul_kegiatan": "Menyusun ...", "satuan_output": "Dokumen"}]
-        - Tanpa penjelasan, tanpa markdown, tanpa teks tambahan.
+        Buat tepat 3 judul kegiatan harian yang berbeda berdasarkan konteks di atas.
+
+        Aturan:
+        1. Setiap judul harus mengandung objek atau tindakan yang disebut di konteks.
+        2. Jangan menambahkan kegiatan yang tidak ada di konteks.
+        3. Gunakan kata kerja berbeda: Memeriksa, Mengoordinasikan, Menyusun, Melaksanakan, Menginput, Menghadiri.
+        4. Maksimal 12 kata.
+        5. satuan_output hanya Dokumen, Laporan, Berita Acara, atau Kegiatan.
+        6. Balas HANYA JSON array di root berisi tepat 3 objek, masing-masing hanya field judul_kegiatan dan satuan_output.
+
+        {$pengadaanWarning}
         PROMPT;
 
         return array_slice(
-            $this->parseActivities($this->ask($prompt, $system, $model)),
+            $this->parseActivities($this->ask($prompt, $system, $model, [
+                'temperature' => 0.4,
+                'num_predict' => 320,
+                'num_ctx' => 4096,
+            ])),
             0,
             3,
         );
@@ -119,7 +131,7 @@ class OllamaService
     /**
      * Call the Ollama generate endpoint safely.
      */
-    private function ask(string $prompt, string $system, string $model): ?string
+    private function ask(string $prompt, string $system, string $model, array $options = []): ?string
     {
         $model = $model !== '' ? $model : (string) config('services.ollama.default_model');
 
@@ -132,9 +144,10 @@ class OllamaService
                     'system' => $system,
                     'stream' => false,
                     'format' => 'json',
-                    'options' => [
+                    'keep_alive' => '30m',
+                    'options' => array_merge([
                         'temperature' => 0.7,
-                    ],
+                    ], $options),
                 ]);
 
             if ($response->failed()) {
@@ -184,14 +197,11 @@ class OllamaService
         $raw = preg_replace('/^```(?:json)?\s*|\s*```$/i', '', $raw) ?? $raw;
         $raw = trim($raw);
 
-        $start = strpos($raw, '[');
-        $end = strrpos($raw, ']');
-
-        if ($start !== false && $end !== false && $end > $start) {
-            $raw = substr($raw, $start, $end - $start + 1);
-        }
-
         $decoded = json_decode($raw, true);
+
+        if (! is_array($decoded)) {
+            $decoded = $this->decodeJsonFragment($raw);
+        }
 
         if (! is_array($decoded)) {
             Log::warning('Respons JSON dari Ollama tidak dapat diparse.');
@@ -199,39 +209,32 @@ class OllamaService
             return [];
         }
 
-        $items = $decoded;
+        $decoded = $this->pairTitleAndUnitArrays($decoded);
 
-        if (isset($decoded['judul_kegiatan'])) {
-            $items = [$decoded];
-        } else {
-            foreach (['activities', 'items', 'data'] as $key) {
-                if (isset($decoded[$key]) && is_array($decoded[$key])) {
-                    $items = $decoded[$key];
-
-                    break;
-                }
-            }
-        }
-
+        $items = $this->extractItems($decoded);
         $normalized = [];
+        $seen = [];
 
         foreach ($items as $item) {
-            if (! is_array($item) || ! isset($item['judul_kegiatan'])) {
+            if (is_string($item)) {
+                $judul = trim($item);
+                $satuan = $this->inferSatuan($judul);
+            } elseif (is_array($item) && isset($item['judul_kegiatan']) && is_string($item['judul_kegiatan'])) {
+                $judul = trim($item['judul_kegiatan']);
+                $satuan = trim((string) ($item['satuan_output'] ?? $this->inferSatuan($judul)));
+            } else {
                 continue;
             }
 
-            $judul = trim((string) $item['judul_kegiatan']);
-
-            if ($judul === '') {
+            if ($judul === '' || isset($seen[$judul])) {
                 continue;
             }
-
-            $satuan = trim((string) ($item['satuan_output'] ?? 'Dokumen'));
 
             if (! in_array($satuan, self::SATUAN_OUTPUT, true)) {
-                $satuan = 'Dokumen';
+                $satuan = $this->inferSatuan($judul);
             }
 
+            $seen[$judul] = true;
             $normalized[] = [
                 'judul_kegiatan' => $judul,
                 'satuan_output' => $satuan,
@@ -239,5 +242,140 @@ class OllamaService
         }
 
         return $normalized;
+    }
+
+    /**
+     * Decode a JSON object/array embedded in extra model chatter.
+     *
+     * @return array<mixed>|null
+     */
+    private function decodeJsonFragment(string $raw): ?array
+    {
+        foreach ([['[', ']'], ['{', '}']] as [$open, $close]) {
+            $start = strpos($raw, $open);
+            $end = strrpos($raw, $close);
+
+            if ($start === false || $end === false || $end <= $start) {
+                continue;
+            }
+
+            $decoded = json_decode(substr($raw, $start, $end - $start + 1), true);
+
+            if (is_array($decoded)) {
+                return $decoded;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Pair the common {"judul_kegiatan": [...], "satuan_output": [...]} shape.
+     *
+     * @param  array<mixed>  $decoded
+     * @return array<mixed>
+     */
+    private function pairTitleAndUnitArrays(array $decoded): array
+    {
+        if (! isset($decoded['judul_kegiatan']) || ! is_array($decoded['judul_kegiatan'])) {
+            return $decoded;
+        }
+
+        $titles = $decoded['judul_kegiatan'];
+
+        if (! array_is_list($titles) || $titles === []) {
+            return $decoded;
+        }
+
+        foreach ($titles as $title) {
+            if (! is_string($title)) {
+                return $decoded;
+            }
+        }
+
+        $units = $decoded['satuan_output'] ?? null;
+
+        if (is_array($units) && array_is_list($units)) {
+            return array_map(
+                fn ($judul, $satuan) => ['judul_kegiatan' => $judul, 'satuan_output' => $satuan],
+                $titles,
+                $units,
+            );
+        }
+
+        if (is_string($units)) {
+            return array_map(
+                fn ($judul) => ['judul_kegiatan' => $judul, 'satuan_output' => $units],
+                $titles,
+            );
+        }
+
+        return $decoded;
+    }
+
+    /**
+     * Flatten the many JSON shapes small models produce into a list of items.
+     *
+     * @param  array<mixed>  $decoded
+     * @return array<int, array<string, mixed>|string>
+     */
+    private function extractItems(array $decoded): array
+    {
+        if (array_is_list($decoded)) {
+            $items = [];
+
+            foreach ($decoded as $value) {
+                if (is_array($value)) {
+                    $items = array_merge($items, $this->extractItems($value));
+                } elseif (is_string($value)) {
+                    $items[] = $value;
+                }
+            }
+
+            return $items;
+        }
+
+        if (isset($decoded['judul_kegiatan'])) {
+            $value = $decoded['judul_kegiatan'];
+
+            if (is_array($value)) {
+                return $this->extractItems($value);
+            }
+
+            return [$decoded];
+        }
+
+        foreach (['activities', 'items', 'data'] as $key) {
+            if (isset($decoded[$key]) && is_array($decoded[$key])) {
+                return $this->extractItems($decoded[$key]);
+            }
+        }
+
+        // Some models invent a wrapper key; use the first non-empty array value.
+        foreach ($decoded as $value) {
+            if (is_array($value) && $value !== []) {
+                return $this->extractItems($value);
+            }
+        }
+
+        return [$decoded];
+    }
+
+    /**
+     * Infer a sensible output unit when the model only returns a title string.
+     */
+    private function inferSatuan(string $judul): string
+    {
+        $judul = mb_strtolower($judul);
+
+        return match (true) {
+            str_contains($judul, 'laporan') => 'Laporan',
+            str_contains($judul, 'berita acara') => 'Berita Acara',
+            str_contains($judul, 'rapat'),
+            str_contains($judul, 'apel'),
+            str_contains($judul, 'sosialisasi'),
+            str_contains($judul, 'koordinasi') => 'Kegiatan',
+            default => 'Dokumen',
+        };
     }
 }

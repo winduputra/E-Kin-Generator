@@ -35,8 +35,8 @@ class UserManagementController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
-            'nip' => ['nullable', 'string', 'max:30', 'unique:users,nip'],
+            'email' => ['nullable', 'string', 'email', 'max:255', 'unique:users,email'],
+            'nip' => ['required', 'string', 'max:30', 'unique:users,nip'],
             'jabatan' => ['nullable', 'string', 'max:255'],
             'role' => ['nullable', Rule::in(['admin', 'user'])],
             'preferred_model' => ['nullable', Rule::in(config('services.ollama.models', []))],
@@ -45,8 +45,8 @@ class UserManagementController extends Controller
 
         User::create([
             'name' => $validated['name'],
-            'email' => $validated['email'],
-            'nip' => $validated['nip'] ?? null,
+            'email' => $validated['email'] ?? null,
+            'nip' => $validated['nip'],
             'jabatan' => $validated['jabatan'] ?? null,
             'role' => $validated['role'] ?? 'user',
             'preferred_model' => $validated['preferred_model'] ?? (string) config('services.ollama.default_model'),
@@ -54,8 +54,11 @@ class UserManagementController extends Controller
             'email_verified_at' => now(),
         ]);
 
-        return redirect()
-            ->route('admin.users.index')
+        $redirect = $request->input('redirect_to') === 'dashboard'
+            ? route('dashboard')
+            : route('admin.users.index');
+
+        return redirect($redirect)
             ->with('success', 'Akun ASN berhasil ditambahkan.');
     }
 
@@ -66,12 +69,14 @@ class UserManagementController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
-            'nip' => ['nullable', 'string', 'max:30', Rule::unique('users', 'nip')->ignore($user->id)],
+            'email' => ['nullable', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+            'nip' => ['required', 'string', 'max:30', Rule::unique('users', 'nip')->ignore($user->id)],
             'jabatan' => ['nullable', 'string', 'max:255'],
             'role' => ['required', Rule::in(['admin', 'user'])],
             'preferred_model' => ['required', Rule::in(config('services.ollama.models', []))],
         ]);
+
+        $validated['email'] = $validated['email'] ?? null;
 
         if ($user->id === auth()->id() && $validated['role'] !== 'admin') {
             return back()->with('error', 'Anda tidak dapat menurunkan role akun sendiri.');
@@ -82,6 +87,27 @@ class UserManagementController extends Controller
         return redirect()
             ->route('admin.users.index')
             ->with('success', 'Data akun berhasil diperbarui.');
+    }
+
+    /**
+     * Update an ASN profile (name, NIP, jabatan, and optionally password).
+     */
+    public function updateProfile(Request $request, User $user): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'nip' => ['required', 'string', 'max:30', Rule::unique('users', 'nip')->ignore($user->id)],
+            'jabatan' => ['nullable', 'string', 'max:255'],
+            'password' => ['nullable', 'string', 'min:8', 'confirmed'],
+        ]);
+
+        if (blank($validated['password'] ?? null)) {
+            unset($validated['password']);
+        }
+
+        $user->update($validated);
+
+        return back()->with('success', "Profil {$user->name} berhasil diperbarui.");
     }
 
     /**
@@ -119,8 +145,11 @@ class UserManagementController extends Controller
 
         $user->delete();
 
-        return redirect()
-            ->route('admin.users.index')
+        $redirect = $request->input('redirect_to') === 'dashboard'
+            ? route('dashboard')
+            : route('admin.users.index');
+
+        return redirect($redirect)
             ->with('success', 'Akun berhasil dihapus.');
     }
 }

@@ -15,6 +15,7 @@ class AuthenticationTest extends TestCase
         $response = $this->get('/login');
 
         $response->assertStatus(200);
+        $response->assertSee('NIP');
     }
 
     public function test_users_can_authenticate_using_the_login_screen(): void
@@ -22,7 +23,7 @@ class AuthenticationTest extends TestCase
         $user = User::factory()->create();
 
         $response = $this->post('/login', [
-            'email' => $user->email,
+            'nip' => $user->nip,
             'password' => 'password',
         ]);
 
@@ -35,7 +36,7 @@ class AuthenticationTest extends TestCase
         $user = User::factory()->create();
 
         $this->post('/login', [
-            'email' => $user->email,
+            'nip' => $user->nip,
             'password' => 'wrong-password',
         ]);
 
